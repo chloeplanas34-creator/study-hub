@@ -1,0 +1,122 @@
+<!DOCTYPE html><meta charset="utf-8"><title>tests logique</title><pre id="out">…</pre>
+<script type="module">
+// Tests de la logique métier. Lancer : tools/runtest.sh logic-test.html   (serveur sur :8080)
+// NB : ne jamais écrire la balise de fermeture de script littéralement dans ce fichier (elle fermerait ce script).
+import { analyze } from '../js/logic/analyze.js';
+import { generateCards, review, isMastered } from '../js/logic/flashcards.js';
+import { buildQuestions, checkShort, QTYPES } from '../js/logic/quiz.js';
+import { TYPES, STYLES, buildSpec, render, textFields, notionList } from '../js/logic/visuals.js';
+import { generateFiche } from '../js/logic/fiche.js';
+import { extractFile } from '../js/services/extract.js';
+import { saveCourse, getCourse, deleteCourse } from '../js/core/courses.js';
+import { db } from '../js/core/db.js';
+
+const out = []; let fails = 0; const tick = setInterval(() => { document.getElementById('out').textContent = out.join('\n') + '\n[en cours…]'; }, 1000);
+const ok = (c, m) => { out.push((c ? 'OK   ' : 'FAIL ') + m); if (!c) fails++; };
+const log = m => out.push('     ' + m);
+const hist = `LA PREMIÈRE GUERRE MONDIALE
+
+I. Les causes
+Le nationalisme est un sentiment d'attachement exagéré à sa nation.
+L'alliance : la Triple-Entente regroupe la France, le Royaume-Uni et la Russie.
+En 1914, l'assassinat de l'archiduc François-Ferdinand à Sarajevo déclenche la guerre.
+
+II. Le déroulement
+La guerre de tranchées est un type de combat où les soldats s'enterrent pour se protéger.
+1916 : bataille de Verdun, l'une des plus longues batailles de la guerre.
+En 1917, les États-Unis entrent en guerre aux côtés des Alliés.
+Le 11 novembre 1918, l'armistice est signé à Rethondes.
+
+III. Les conséquences
+Le traité de Versailles est signé le 28 juin 1919 : il impose de lourdes réparations à l'Allemagne.
+Un génocide est la destruction systématique d'un groupe humain. Par exemple, le génocide des Arméniens en 1915.`;
+const phys = `Électricité : la loi d'Ohm
+
+La tension est une grandeur électrique qui se mesure en volts.
+L'intensité est le débit de charges électriques dans un circuit.
+Loi d'Ohm : U = R × I
+Puissance : P = U × I
+Une résistance est un composant qui s'oppose au passage du courant.`;
+const XSS = '<scr' + 'ipt>x<' + '/scr' + 'ipt>';
+
+try {
+  // ---- analyse
+  const a = analyze(hist);
+  log('titre=' + a.title + ' | matière=' + a.subject + ' | mots-clés=' + a.keywords.join(','));
+  log('defs=' + a.definitions.map(d => d.term).join(' / '));
+  log('dates=' + a.events.map(e => e.date).join(' / '));
+  ok(a.title === 'LA PREMIÈRE GUERRE MONDIALE', 'titre détecté');
+  ok(a.subject === 'Histoire', 'matière = Histoire (' + a.subject + ')');
+  ok(a.sections.filter(s => s.heading).length === 4, 'titre + 3 parties détectés (' + a.sections.map(s => s.heading).join(' / ') + ')');
+  ok(a.definitions.length >= 4, `≥4 définitions (${a.definitions.length})`);
+  ok(a.events.length >= 6, `≥6 dates (${a.events.length})`);
+  ok(a.events.every((e, i, t) => !i || t[i - 1].key <= e.key), 'dates triées');
+  ok(a.events.some(e => e.date === '11 novembre 1918'), 'date complète 11 novembre 1918');
+  ok(!a.definitions.some(d => /\d{4}/.test(d.term)), 'aucune "définition" parasite avec une année');
+  const p = analyze(phys); log('phys formules=' + JSON.stringify(p.formulas) + ' defs=' + p.definitions.map(d => d.term));
+  ok(p.formulas.length === 2, '2 formules (Ohm, puissance)'); ok(p.subject === 'Physique-Chimie', 'matière = Physique-Chimie (' + p.subject + ')');
+  ok(p.definitions.length >= 3 && p.definitions.some(d => d.term === 'Résistance'), 'définitions physique, article « Une » bien retiré (' + p.definitions.map(d => d.term) + ')');
+
+  // ---- flashcards + SRS
+  const c1 = { id: 'T1', title: a.title, subject: 'Histoire', text: hist, keywords: a.keywords, knowledge: a };
+  const cards = generateCards(c1); ok(cards.length >= 15, `cartes générées (${cards.length})`);
+  ok(new Set(cards.map(c => c.id)).size === cards.length, 'ids de cartes uniques');
+  ok(cards.every(c => c.q && c.a && [1, 2, 3].includes(c.level)), 'cartes valides (q, a, niveau)');
+  ok([1, 2, 3].every(l => cards.some(c => c.level === l)), 'les 3 niveaux sont présents');
+  log('ex carte: ' + cards[0].q + ' → ' + cards[0].a.slice(0, 60));
+  let c = cards[0]; const t0 = Date.now(); c = review(c, 2); ok(c.interval === 1 && c.due > t0, 'SRS bonne réponse → 1 jour');
+  c = review(c, 2); ok(c.interval === 3, 'SRS 2e réussite → 3 jours'); c = review(c, 2); ok(c.interval >= 7, 'SRS 3e réussite → ≥7 jours (' + c.interval + ')'); ok(isMastered(c), 'carte maîtrisée');
+  c = review(c, 0); ok(c.interval === 0 && c.due - Date.now() < 11 * 60000 && c.lapses === 1, 'SRS échec → revient dans 10 min'); ok(c.history.length === 4, 'historique conservé');
+
+  // ---- quiz : tous les formats
+  const qs = buildQuestions({ ...c1 }, Object.keys(QTYPES), { definitions: p.definitions });
+  const byT = {}; qs.forEach(q => byT[q.type] = (byT[q.type] || 0) + 1); log('questions par type: ' + JSON.stringify(byT));
+  for (const t of Object.keys(QTYPES)) ok(byT[t] > 0, 'quiz type ' + t + ' : ' + (byT[t] || 0));
+  ok(qs.filter(q => q.type === 'qcm').every(q => q.options.length === 4 && new Set(q.options).size === 4 && q.options[q.answer] !== undefined), 'QCM : 4 options distinctes, réponse valide');
+  ok(qs.filter(q => q.type === 'qcm' && /année/.test(q.prompt)).every(q => /^\d+$/.test(q.options[q.answer])), 'QCM dates : réponse numérique');
+  ok(qs.filter(q => q.type === 'order').every(q => q.items.length >= 4), 'remise en ordre ≥4 items');
+  ok(new Set(qs.map(q => q.id)).size === qs.length, 'ids de questions uniques');
+  const sh = qs.find(q => q.type === 'short' && !q.formula); ok(checkShort(sh, sh.answer.toUpperCase()) && checkShort(sh, 'le ' + sh.answer) && !checkShort(sh, 'zzz'), 'réponse courte : tolérance casse/article');
+  ok(checkShort({ answer: 'U = R × I', formula: true }, 'U=R×I'), 'réponse courte : formule sans espaces');
+
+  // ---- fiche
+  const fs = generateFiche(c1, { mode: 'short' }), ff = generateFiche(c1, { mode: 'full' });
+  ok(fs.includes('<mark>') && fs.includes('Dates importantes') && ff.length > fs.length, 'fiches courte/complète générées, mots-clés surlignés');
+  ok(!generateFiche({ ...c1, title: XSS }).includes('<scr' + 'ipt'), 'fiche : titre échappé');
+
+  // ---- visuels : 7 types × 6 styles, SVG bien formés
+  log('notions=' + notionList(a).slice(0, 6));
+  let nsvg = 0;
+  for (const type of Object.keys(TYPES)) {
+    const spec = buildSpec(c1, type, { detail: 2, qty: 6, a: 'Nationalisme', b: 'Génocide' }); ok(!spec.error, 'spec ' + type + (spec.error ? ' : ' + spec.error : ''));
+    if (spec.error) continue;
+    for (const st of Object.keys(STYLES)) { const svg = render(spec, st); const d = new DOMParser().parseFromString(svg, 'image/svg+xml'); const bad = d.querySelector('parsererror');
+      if (bad) ok(false, `SVG ${type}/${st} mal formé : ${bad.textContent.slice(0, 120)}`); else nsvg++; }
+    ok(textFields(spec).length >= 3, 'textes éditables ' + type + ' (' + textFields(spec).length + ')');
+  }
+  ok(nsvg === 42, `42 SVG bien formés (${nsvg})`);
+  const sp = buildSpec(c1, 'timeline', { qty: 5 }); textFields(sp).find(f => f.label === 'Date 1').set('1999'); ok(render(sp, 'hand').includes('1999'), 'correction de texte → re-rendu');
+  ok(!!buildSpec({ ...c1, knowledge: analyze('Un texte sans date ni structure particulière, juste une phrase.') }, 'timeline', {}).error, 'frise sans dates → message clair, rien inventé');
+  const faithful = buildSpec(c1, 'timeline', { detail: 3, qty: 9 }); ok(faithful.events.every(e => a.events.some(x => x.date === e.date)), 'frise : toutes les dates viennent du cours');
+  const xs = buildSpec({ ...c1, title: XSS }, 'mindmap', {}); ok(!render(xs, 'info').includes('<scr' + 'ipt'), 'SVG : titre échappé');
+
+  // ---- extraction : texte, HTML, PDF, refus
+  const r1 = await extractFile(new File([hist], 'cours.txt', { type: 'text/plain' })); ok(r1.text.startsWith('LA PREMIÈRE') && r1.method === 'text', 'extraction .txt');
+  const r2 = await extractFile(new File(['<h1>Titre</h1><p>Un paragraphe.</p><scr' + 'ipt>alert(1)<' + '/scr' + 'ipt>'], 'a.html', { type: 'text/html' })); ok(r2.text.includes('Titre') && !r2.text.includes('alert'), 'extraction .html sans script');
+  const pdf = (() => { const s = 'BT /F1 14 Tf 72 720 Td (La Revolution francaise commence en 1789.) Tj 0 -24 Td (La Bastille est prise le 14 juillet 1789.) Tj ET';
+    const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>', `<< /Length ${s.length} >>\nstream\n${s}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+    let o = '%PDF-1.4\n', offs = []; objs.forEach((b, i) => { offs.push(o.length); o += `${i + 1} 0 obj\n${b}\nendobj\n`; }); const x = o.length;
+    o += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`; return new File([o], 'cours.pdf', { type: 'application/pdf' }); })();
+  globalThis.pdfjsWorker = await import('../vendor/pdf.worker.min.mjs'); // headless : pas de Worker réel, pdf.js tourne alors sur le thread principal
+  const r3 = await extractFile(pdf); log('pdf → ' + JSON.stringify(r3.text)); ok(r3.method === 'pdf' && r3.text.includes('1789') && r3.text.includes('Bastille'), 'extraction PDF numérique');
+  let err = ''; try { await extractFile(new File(['x'], 'a.docx')); } catch (e) { err = e.message; } ok(/docx/.test(err), 'docx refusé avec message clair');
+  err = ''; try { await extractFile(new File(['MZ'], 'a.exe', { type: 'application/x-msdownload' })); } catch (e) { err = e.message; } ok(/non pris en charge/.test(err), 'format inconnu refusé');
+
+  // ---- base : sauvegarde / suppression en cascade
+  const saved = await saveCourse({ title: 'TEST', subject: 'Histoire', text: hist }, { log: false }); ok(!!saved.id && saved.knowledge.events.length > 5, 'saveCourse analyse + enregistre');
+  await db.putMany('cards', generateCards(saved)); ok((await db.all('cards')).some(x => x.courseId === saved.id), 'cartes enregistrées en IndexedDB');
+  await deleteCourse(saved.id); ok(!(await getCourse(saved.id)) && !(await db.all('cards')).some(x => x.courseId === saved.id), 'suppression en cascade (cours + cartes)');
+} catch (e) { ok(false, 'EXCEPTION ' + e.stack); }
+clearInterval(tick); out.push(fails ? `\n=== ${fails} ÉCHEC(S) ===` : '\n=== TOUS LES TESTS PASSENT ===');
+document.getElementById('out').textContent = out.join('\n');
+</script>
