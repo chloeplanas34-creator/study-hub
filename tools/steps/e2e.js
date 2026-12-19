@@ -1,6 +1,6 @@
 const errs = []; window.addEventListener('error', e => errs.push(e.message)); window.addEventListener('unhandledrejection', e => errs.push('rej ' + (e.reason && e.reason.message || e.reason)));
 const log = []; const ok = (c, m) => log.push((c ? 'OK   ' : 'FAIL ') + m);
-const go = async h => { location.hash = h; await sleep(700); };
+const GO = location.hostname.includes('github.io') ? 2500 : 700; const go = async h => { location.hash = h; await sleep(GO); };
 const txt = () => document.querySelector('#view').innerText;
 const HIST = `LA PREMIÈRE GUERRE MONDIALE
 

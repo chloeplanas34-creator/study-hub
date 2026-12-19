@@ -1,6 +1,6 @@
 const errs = []; window.addEventListener('error', e => errs.push(e.message)); window.addEventListener('unhandledrejection', e => errs.push('rej ' + (e.reason && e.reason.message || e.reason)));
 const log = []; const ok = (c, m) => log.push((c ? 'OK   ' : 'FAIL ') + m);
-const go = async (h, ms = 1300) => { location.hash = h; await sleep(ms); };
+const K = location.hostname.includes('github.io') ? 2.5 : 1; const go = async (h, ms = 1300) => { location.hash = h; await sleep(ms * K); };
 const txt = () => document.querySelector('#view').innerText;
 try {
 const vbw = () => +document.querySelector('.wm-svg').getAttribute('viewBox').split(' ')[2];
