@@ -9,9 +9,18 @@ Application web éducative (collège / 3ᵉ) : **MEMORIZ** (mémoriser ses cours
 | 1 | Architecture, design clair/sombre, navigation responsive, accueil, recherche globale, paramètres, sauvegarde | ✅ terminée et testée |
 | 2 | **MEMORIZ** : import (PDF, photo/OCR, texte), fiches, flashcards + répétition espacée, quiz (6 formats), visuels (7 types × 6 styles), progression | ✅ terminée et testée |
 | 3 | Professeur Pixel (3D, conversation IA, bilan, voix) | ⏳ à faire |
-| 4 | ORIENT+ | ⏳ à faire (page annonçant « pas encore développé ») |
-| 5 | HISTOMAP | ⏳ à faire (idem) |
+| 4 | **ORIENT+** : 83 métiers (13 familles), questionnaire d’intérêts, parcours après la 3ᵉ, fiches, favoris, comparateur | ✅ terminée et testée |
+| 5 | **HISTOMAP** : carte du monde interactive (176 pays), 58 événements, frises, 26 personnages, 6 types de défis, exploration libre | ✅ terminée et testée |
 | 6 | Tests finaux, responsive, performances | ⏳ à faire |
+
+## Version en ligne (GitHub Pages)
+
+Le site est publié sur <https://chloeplanas34-creator.github.io/study-hub/>. C'est un hébergement **statique** : tout fonctionne (MEMORIZ sans IA, ORIENT+, HISTOMAP, données enregistrées dans le navigateur de chaque visiteur) **sauf** ce qui exige le serveur et des clés secrètes (illustrations par IA, futur Professeur Pixel). L'application l'indique clairement et ne simule jamais une IA.
+
+## ORIENT+ et HISTOMAP : sources et limites
+
+* **ORIENT+** : fiches rédigées à partir de connaissances générales sur le système éducatif français (niveaux de qualification, diplômes types). Chaque fiche renvoie vers la recherche de l'**ONISEP**, source officielle à consulter pour les formations, durées et conditions d'accès à jour. Aucun salaire ni débouché n'est annoncé ; le questionnaire donne des pistes de réflexion, pas un résultat scientifique.
+* **HISTOMAP** : fond de carte Natural Earth 110m (domaine public, via `world-atlas`), frontières **actuelles** ; les très petits États n'y figurent pas. Événements et personnages couvrent le programme d'histoire de 3ᵉ (1914 à 2002) : ce sont des résumés à recouper avec le manuel. Les capitales à statut contesté ou à double siège ne sont pas posées en question de défi.
 
 ## Démarrer
 
@@ -68,7 +77,17 @@ js/core/                db.js (IndexedDB), ui.js, search.js, courses.js
 js/logic/               analyze, flashcards, quiz, fiche, visuals  (logique métier pure)
 js/services/            extract.js (PDF/OCR), ai.js (appels au proxy)
 js/modules/             écrans : home, memoriz, library, import, course (+ tabs/), progress, settings, orient, histomap
+js/components/          worldmap.js (carte SVG : zoom, déplacement, calques)
+js/data/                orient-data, histo-data, countries (jeux de données)
+data/                   world-110m.json (fond de carte)
 server/server.ps1       fichiers statiques + proxy /api/* (clés dans .env)
 vendor/                 pdf.js
 ```
 Données : IndexedDB locale (sauvegarde/restauration JSON dans Paramètres).
+
+Tests ORIENT+ / HISTOMAP :
+```
+powershell -File tools\cdp.ps1 -Url http://localhost:8080/ -Script tools\steps\orient.js -Fresh -Profile o
+powershell -File tools\cdp.ps1 -Url http://localhost:8080/ -Script tools\steps\histo-logic.js -Fresh -Profile hl
+powershell -File tools\cdp.ps1 -Url http://localhost:8080/ -Script tools\steps\histo-e2e.js -Fresh -Profile he -TimeoutSec 400
+```

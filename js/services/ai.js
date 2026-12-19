@@ -18,7 +18,7 @@ export async function aiStatus(force = false) {
 export async function generateImage(spec, course) {
   const topic = spec.title; const facts = (spec.callouts || spec.panels?.map(p => p.speech) || spec.steps?.map(s => s.text) || spec.branches?.flatMap(b => b.leaves) || []).slice(0, 4).join(' ');
   const prompt = `Illustration pédagogique claire pour un élève de collège (${course.subject || 'cours'}), sujet : ${topic}. Contexte du cours : ${facts}. Style : propre, colorée, sans aucun texte ni lettre ni chiffre dans l'image.`.slice(0, 900);
-  let r; try { r = await fetch(CONFIG.apiBase + '/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) }); } catch { throw new Error("Le serveur local ne répond pas."); }
+  let r; try { r = await fetch(CONFIG.apiBase + '/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) }); } catch { throw new Error("Le service d'images n'est pas disponible ici : il demande le serveur local avec une clé configurée (voir README)."); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `Erreur du service d'images (HTTP ${r.status}).`);
   if (j.b64) return 'data:image/png;base64,' + j.b64; if (j.url) return j.url; throw new Error("Réponse du service d'images inattendue.");
 }
